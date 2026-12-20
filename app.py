@@ -1,200 +1,246 @@
-#!/usr/bin/env python3
-"""Interfaz web para revisar rostros de prueba con pipelines de Lab 03 ya ajustados.
-
-Uso (con el entorno conda activado):
-
-    streamlit run app.py
-"""
-
 from __future__ import annotations
 
-import sys
+import json
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from typing import Any
 
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from sklearn.datasets import fetch_lfw_people, fetch_olivetti_faces
-from sklearn.model_selection import train_test_split
 
-
-st.set_page_config(page_title="Lab 03 — Ensambles y embeddings", layout="wide")
+st.set_page_config(
+    page_title="Reconocimiento de rostros — Lab 03",
+    layout="wide",
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 RESULTADOS_DIR = BASE_DIR / "resultados"
+EVIDENCIA_DIR = RESULTADOS_DIR / "evidencia"
 
-EMBEDDINGS = {
+DATASETS: dict[str, dict[str, Any]] = {
+    "Olivetti": {
+        "slug": "olivetti",
+        "split_desc": "Conjunto de prueba (25 %): 100 imágenes | Identidades: 40 | No participa del ajuste.",
+        "shape": (64, 64),
+    },
+    "LFW": {
+        "slug": "lfw",
+        "split_desc": "Conjunto de prueba (25 %): 694 imágenes | Identidades: 50 | No participa del ajuste.",
+        "shape": (62, 47),
+    },
+}
+
+EMBEDDINGS: dict[str, str] = {
     "PCA": "PCA",
     "LDA": "LDA",
     "Fisherfaces": "Fisherfaces",
 }
-ENSAMBLES = {
-    "RF": "Random Forest",
-    "ADA": "AdaBoost",
-    "GB": "Gradient Boosting",
+
+ENSAMBLES: dict[str, str] = {
+    "Random Forest": "RF",
+    "AdaBoost": "ADA",
+    "Gradient Boosting": "GB",
 }
-BUSQUEDAS = ["Grid", "Random"]
+
+BUSQUEDAS: dict[str, str] = {
+    "Grid": "Grid",
+    "Random": "Random",
+}
+
+MODELOS_OMITIDOS_GITHUB: dict[tuple[str, str, str, str], str] = {
+    ("lfw", "Fisherfaces", "RF", "Grid"): "Fisherfaces_RF_Grid.joblib (112.16 MB)",
+    ("lfw", "Fisherfaces", "RF", "Random"): "Fisherfaces_RF_Random.joblib (112.16 MB)",
+    ("lfw", "PCA", "RF", "Grid"): "PCA_RF_Grid.joblib (143.71 MB)",
+    ("lfw", "PCA", "RF", "Random"): "PCA_RF_Random.joblib (143.71 MB)",
+}
 
 
-@st.cache_resource
-def cargar_dataset(dataset: str) -> dict:
-    if dataset == "Olivetti":
-        data = fetch_olivetti_faces(shuffle=True, random_state=42)
-        X, y = data.data, data.target
-        shape_img = data.images.shape[1:]
-        nombres = [f"Persona {i:02d}" for i in range(len(np.unique(y)))]
-    elif dataset == "LFW":
-        data = fetch_lfw_people(resize=0.5, min_faces_per_person=20)
-        X_raw, y_raw = data.data, data.target
-        counts = np.bincount(y_raw)
-        top_ids = np.argsort(counts)[::-1][:50]
-        mask = np.isin(y_raw, top_ids)
-        X = X_raw[mask]
-        y_sel = y_raw[mask]
-        orden_ids = sorted(top_ids)
-        mapa = {old: new for new, old in enumerate(orden_ids)}
-        y = np.array([mapa[val] for val in y_sel])
-        shape_img = data.images.shape[1:]
-        nombres = [f"{data.target_names[old]} (ID {new})" for new, old in enumerate(orden_ids)]
+@st.cache_data(show_spinner=False)
+def cargar_csv_evidencia(nombre: str) -> pd.DataFrame | None:
+    ruta = EVIDENCIA_DIR / nombre
+    if not ruta.exists():
+        return None
+    return pd.read_csv(ruta)
+
+
+@st.cache_data(show_spinner=False)
+def cargar_metadatos() -> dict[str, Any] | None:
+    ruta = EVIDENCIA_DIR / "metadatos_evidencia.json"
+    if not ruta.exists():
+        return None
+    return json.loads(ruta.read_text(encoding="utf-8"))
+
+
+@st.cache_resource(show_spinner=False)
+def cargar_splits(slug: str) -> dict[str, Any] | None:
+    ruta = RESULTADOS_DIR / slug / "splits.joblib"
+    if not ruta.exists():
+        return None
+    return joblib.load(ruta)
+
+
+@st.cache_resource(show_spinner=False)
+def cargar_modelo(ruta_str: str) -> Any:
+    return joblib.load(Path(ruta_str))
+
+
+def extraer_datos_test(splits: Any, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    if isinstance(splits, dict):
+        X_test = np.asarray(splits.get("X_test", splits.get("x_test", [])))
+        y_test = np.asarray(splits.get("y_test", []))
+        raw_names = splits.get("target_names", splits.get("names", None))
     else:
-        raise ValueError(f"Dataset no soportado: {dataset}")
+        X_test = np.asarray(getattr(splits, "X_test", []))
+        y_test = np.asarray(getattr(splits, "y_test", []))
+        raw_names = getattr(splits, "target_names", None)
 
-    split_path = RESULTADOS_DIR / dataset.lower() / "splits.joblib"
-    if split_path.exists():
-        saved = joblib.load(split_path)
-        X_tr, X_te = saved["X_tr"], saved["X_te"]
-        y_tr, y_te = saved["y_tr"], saved["y_te"]
+    if len(y_test) == 0:
+        return X_test, y_test, []
+
+    if raw_names is not None and len(raw_names) > int(np.max(y_test)):
+        labels = [f"#{i:03d} — {raw_names[int(y)]}" for i, y in enumerate(y_test)]
     else:
-        X_tr, X_te, y_tr, y_te = train_test_split(
-            X, y, test_size=0.25, stratify=y, random_state=42
+        labels = [f"#{i:03d} — Persona {int(y)}" for i, y in enumerate(y_test)]
+
+    if X_test.ndim == 3:
+        X_test = X_test.reshape(len(X_test), -1)
+
+    return X_test, y_test, labels
+
+
+def mostrar_aviso_modelo_faltante(
+    dataset_label: str,
+    slug: str,
+    emb_code: str,
+    ens_code: str,
+    bus_code: str,
+    ruta: Path,
+) -> None:
+    clave = (slug.lower(), emb_code, ens_code, bus_code)
+    if clave in MODELOS_OMITIDOS_GITHUB:
+        st.warning(
+            f"El artefacto **{MODELOS_OMITIDOS_GITHUB[clave]}** se omitió del repositorio "
+            "remoto por superar el límite de 100 MB de GitHub. Se conserva íntegro en el "
+            "paquete `.zip` de entrega y en `C:\\Users\\carlo\\respaldo_joblib_lfw\\` "
+            "para ejecución local con el entorno `lab02-ml-2026-2`."
+        )
+    else:
+        st.warning(
+            f"No se encontró el pipeline entrenado en `{ruta}`. Verifica que los "
+            "artefactos de `resultados/` estén presentes en el despliegue."
         )
 
-    return {
-        "X_tr": X_tr,
-        "X_te": X_te,
-        "y_tr": y_tr,
-        "y_te": y_te,
-        "shape_img": shape_img,
-        "nombres": nombres,
-    }
+    df_res = cargar_csv_evidencia("resumen_36_busquedas.csv")
+    if df_res is not None and not df_res.empty:
+        st.subheader("Evidencia registrada para este experimento")
+        filtrado = df_res.copy()
+        for col, val in [
+            ("dataset", slug),
+            ("embedding", emb_code),
+            ("ensamble", ens_code),
+            ("busqueda", bus_code),
+        ]:
+            if col in filtrado.columns:
+                sub = filtrado[filtrado[col].astype(str).str.lower() == val.lower()]
+                if not sub.empty:
+                    filtrado = sub
+        st.dataframe(filtrado, use_container_width=True)
 
 
-@st.cache_resource
-def cargar_modelo(dataset: str, embedding: str, algoritmo: str, busqueda: str):
-    ruta = RESULTADOS_DIR / dataset.lower() / f"{embedding}_{algoritmo}_{busqueda}.joblib"
-    if not ruta.exists():
-        return None, ruta
-    return joblib.load(ruta), ruta
-
-
-def obtener_probabilidades(modelo, X_muestra: np.ndarray, n_clases: int) -> tuple[np.ndarray, str]:
-    classes = getattr(modelo, "classes_", None)
-    probs = np.zeros(n_clases, dtype=float)
-
-    if hasattr(modelo, "predict_proba"):
-        raw = modelo.predict_proba(X_muestra)[0]
-        if classes is not None:
-            for c, p in zip(classes, raw):
-                probs[int(c)] = float(p)
-        else:
-            probs[: len(raw)] = raw
-        return probs, "Probabilidades estimadas por el pipeline entrenado (sin reajustar)."
-
-    if hasattr(modelo, "decision_function"):
-        scores = np.asarray(modelo.decision_function(X_muestra)[0], dtype=float)
-        exp_s = np.exp(scores - np.max(scores))
-        norm = exp_s / np.sum(exp_s)
-        if classes is not None:
-            for c, p in zip(classes, norm):
-                probs[int(c)] = float(p)
-        else:
-            probs[: len(norm)] = norm
-        return probs, "Puntuaciones normalizadas vía softmax (sin reajustar)."
-
-    pred = int(modelo.predict(X_muestra)[0])
-    probs[pred] = 1.0
-    return probs, "Predicción puntual (el estimador no expone probabilidades)."
+def render_rostro(vector: np.ndarray, shape: tuple[int, int], titulo: str) -> None:
+    fig, ax = plt.subplots(figsize=(3.2, 3.2))
+    img = vector.reshape(shape)
+    ax.imshow(img, cmap="gray")
+    ax.set_title(titulo, fontsize=10)
+    ax.axis("off")
+    plt.tight_layout()
+    st.pyplot(fig, use_container_width=False)
+    plt.close(fig)
 
 
 def main() -> None:
-    st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
+    st.sidebar.header("Configuración")
 
-    with st.sidebar:
-        st.header("Configuración")
-        dataset = st.selectbox("Dataset", options=["Olivetti", "LFW"])
-        embedding = st.radio(
-            "Representación",
-            options=list(EMBEDDINGS.keys()),
-            format_func=lambda k: EMBEDDINGS[k],
-        )
-        algoritmo = st.radio(
-            "Ensamble",
-            options=list(ENSAMBLES.keys()),
-            format_func=lambda k: ENSAMBLES[k],
-        )
-        busqueda = st.radio("Estrategia de búsqueda", options=BUSQUEDAS)
+    dataset_label = st.sidebar.selectbox("Dataset", list(DATASETS.keys()))
+    ds_cfg = DATASETS[dataset_label]
+    slug = ds_cfg["slug"]
 
-        bundle = cargar_dataset(dataset)
-        X_te, y_te = bundle["X_te"], bundle["y_te"]
-        nombres = bundle["nombres"]
+    emb_label = st.sidebar.radio("Representación", list(EMBEDDINGS.keys()))
+    ens_label = st.sidebar.radio("Ensamble", list(ENSAMBLES.keys()))
+    bus_label = st.sidebar.radio("Estrategia de búsqueda", list(BUSQUEDAS.keys()))
 
-        etiquetas = [
-            f"#{i:03d} — {nombres[int(y_te[i])] if int(y_te[i]) < len(nombres) else f'ID {int(y_te[i])}'}"
-            for i in range(len(y_te))
-        ]
-        indice = st.selectbox("Fotografía de TEST", options=range(len(etiquetas)), format_func=lambda i: etiquetas[i])
+    emb_code = EMBEDDINGS[emb_label]
+    ens_code = ENSAMBLES[ens_label]
+    bus_code = BUSQUEDAS[bus_label]
 
-    st.caption(
-        f"Dataset: **{dataset}** | Conjunto de prueba (25 %): **{len(y_te)} imágenes** | "
-        f"Identidades: **{len(np.unique(bundle['y_tr']))}** | No participa del ajuste."
-    )
-
-    modelo, ruta_modelo = cargar_modelo(dataset, embedding, algoritmo, busqueda)
-    if modelo is None:
-        st.error(f"No se encontró el pipeline entrenado en `{ruta_modelo}`.")
+    splits = cargar_splits(slug)
+    if splits is None:
+        st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
+        st.warning(f"No se encontró `resultados/{slug}/splits.joblib`.")
         st.stop()
 
-    x_img = X_te[indice : indice + 1]
-    y_real = int(y_te[indice])
-    y_pred = int(modelo.predict(x_img)[0])
-    probs, nota = obtener_probabilidades(modelo, x_img, len(nombres))
-    acierto = y_real == y_pred
+    X_test, y_test, labels = extraer_datos_test(splits, ds_cfg["shape"])
+    if len(labels) == 0:
+        st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
+        st.warning("El archivo `splits.joblib` no contiene muestras de prueba válidas.")
+        st.stop()
 
-    nombre_real = nombres[y_real] if y_real < len(nombres) else f"ID {y_real}"
-    nombre_pred = nombres[y_pred] if y_pred < len(nombres) else f"ID {y_pred}"
+    idx = st.sidebar.selectbox("Fotografía de TEST", options=list(range(len(labels))), format_func=lambda i: labels[i])
 
-    col_foto, col_res = st.columns([1, 1.5], gap="large")
-    with col_foto:
-        img = X_te[indice].reshape(bundle["shape_img"])
-        st.image(img, caption=f"Real: {nombre_real}", clamp=True, width=280)
+    st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
+    st.caption(f"Dataset: **{dataset_label}** | {ds_cfg['split_desc']}")
 
-    with col_res:
-        if acierto:
-            st.success("Acierto: el pipeline identificó correctamente el rostro.")
+    ruta_modelo = RESULTADOS_DIR / slug / f"{emb_code}_{ens_code}_{bus_code}.joblib"
+    if not ruta_modelo.exists():
+        mostrar_aviso_modelo_faltante(dataset_label, slug, emb_code, ens_code, bus_code, ruta_modelo)
+        st.stop()
+
+    try:
+        modelo = cargar_modelo(str(ruta_modelo))
+    except Exception as exc:
+        st.warning(
+            f"No fue posible deserializar `{ruta_modelo.name}` en este contenedor "
+            f"({type(exc).__name__}). Revisa el respaldo local en `lab02-ml-2026-2`."
+        )
+        st.stop()
+
+    muestra = X_test[idx : idx + 1]
+    real_id = int(y_test[idx])
+    pred_id = int(modelo.predict(muestra)[0])
+
+    col1, col2 = st.columns([1, 2])
+    with col1:
+        render_rostro(X_test[idx], ds_cfg["shape"], f"TEST #{idx:03d}")
+
+    with col2:
+        st.subheader("Resultado de inferencia")
+        st.metric("Identidad real", f"Persona {real_id}")
+        st.metric("Identidad predicha", f"Persona {pred_id}")
+        if pred_id == real_id:
+            st.success("Clasificación correcta en TEST.")
         else:
-            st.error("Error: la identidad predicha no coincide con la real.")
+            st.info("Error de clasificación en TEST (útil para análisis por identidad).")
 
-        m1, m2, m3 = st.columns(3)
-        m1.markdown(f"**Identidad real**\n\n{nombre_real}")
-        m2.markdown(f"**Identidad predicha**\n\n{nombre_pred}")
-        m3.markdown(f"**Confianza máxima**\n\n{probs[y_pred]:.1%}")
-        st.caption(nota)
+        if hasattr(modelo, "predict_proba"):
+            probs = modelo.predict_proba(muestra)[0]
+            top_idx = np.argsort(probs)[::-1][:5]
+            df_probs = pd.DataFrame(
+                {
+                    "Identidad": [f"Persona {int(c)}" for c in modelo.classes_[top_idx]],
+                    "Probabilidad": [float(probs[i]) for i in top_idx],
+                }
+            )
+            st.dataframe(df_probs, use_container_width=True, hide_index=True)
 
-        df_probs = pd.DataFrame(
-            {
-                "identidad": [nombres[i] if i < len(nombres) else f"ID {i}" for i in range(len(probs))],
-                "probabilidad": probs,
-            }
-        ).sort_values("probabilidad", ascending=False)
-
-        st.subheader("Top 10 identidades por probabilidad")
-        st.bar_chart(df_probs.head(10), x="identidad", y="probabilidad", horizontal=True, sort=False)
-
-        with st.expander("Ver probabilidades de todas las clases"):
-            st.dataframe(df_probs.reset_index(drop=True), use_container_width=True)
+    with st.expander("Resumen consolidado (36 búsquedas)"):
+        df_res = cargar_csv_evidencia("resumen_36_busquedas.csv")
+        if df_res is not None:
+            st.dataframe(df_res, use_container_width=True)
+        meta = cargar_metadatos()
+        if meta is not None:
+            st.json(meta)
 
 
 if __name__ == "__main__":
