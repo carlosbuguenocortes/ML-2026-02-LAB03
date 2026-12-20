@@ -86,32 +86,42 @@ def cargar_modelo(ruta_str: str) -> Any:
     return joblib.load(Path(ruta_str))
 
 
-def extraer_datos_test(splits: Any, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, list[str]]:
+def extraer_datos_test(splits: Any) -> tuple[np.ndarray, np.ndarray, list[str]]:
     if isinstance(splits, dict):
-        X_test = np.asarray(splits.get("X_test", splits.get("x_test", [])))
-        y_test = np.asarray(splits.get("y_test", []))
+        X_te = np.asarray(splits.get("X_te", splits.get("X_test", [])))
+        y_te = np.asarray(splits.get("y_te", splits.get("y_test", [])))
         raw_names = splits.get("target_names", splits.get("names", None))
     else:
-        X_test = np.asarray(getattr(splits, "X_test", []))
-        y_test = np.asarray(getattr(splits, "y_test", []))
+        X_te = np.asarray(getattr(splits, "X_te", getattr(splits, "X_test", [])))
+        y_te = np.asarray(getattr(splits, "y_te", getattr(splits, "y_test", [])))
         raw_names = getattr(splits, "target_names", None)
 
-    if len(y_test) == 0:
-        return X_test, y_test, []
+    if len(y_te) == 0:
+        return X_te, y_te, []
 
-    if raw_names is not None and len(raw_names) > int(np.max(y_test)):
-        labels = [f"#{i:03d} — {raw_names[int(y)]}" for i, y in enumerate(y_test)]
+    if raw_names is not None and len(raw_names) > int(np.max(y_te)):
+        labels = [f"#{i:03d} — {raw_names[int(y)]}" for i, y in enumerate(y_te)]
     else:
-        labels = [f"#{i:03d} — Persona {int(y)}" for i, y in enumerate(y_test)]
+        labels = [f"#{i:03d} — Persona {int(y)}" for i, y in enumerate(y_te)]
 
-    if X_test.ndim == 3:
-        X_test = X_test.reshape(len(X_test), -1)
+    if X_te.ndim == 3:
+        X_te = X_te.reshape(len(X_te), -1)
 
-    return X_test, y_test, labels
+    return X_te, y_te, labels
+
+
+def inferir_shape(vector: np.ndarray, default_shape: tuple[int, int]) -> tuple[int, int]:
+    n_pix = vector.size
+    h, w = default_shape
+    if h * w == n_pix:
+        return default_shape
+    lado = int(round(np.sqrt(n_pix)))
+    if lado * lado == n_pix:
+        return (lado, lado)
+    return default_shape
 
 
 def mostrar_aviso_modelo_faltante(
-    dataset_label: str,
     slug: str,
     emb_code: str,
     ens_code: str,
@@ -151,7 +161,7 @@ def mostrar_aviso_modelo_faltante(
 
 def render_rostro(vector: np.ndarray, shape: tuple[int, int], titulo: str) -> None:
     fig, ax = plt.subplots(figsize=(3.2, 3.2))
-    img = vector.reshape(shape)
+    img = vector.reshape(inferir_shape(vector, shape))
     ax.imshow(img, cmap="gray")
     ax.set_title(titulo, fontsize=10)
     ax.axis("off")
@@ -181,20 +191,27 @@ def main() -> None:
         st.warning(f"No se encontró `resultados/{slug}/splits.joblib`.")
         st.stop()
 
-    X_test, y_test, labels = extraer_datos_test(splits, ds_cfg["shape"])
+    X_test, y_test, labels = extraer_datos_test(splits)
     if len(labels) == 0:
         st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
         st.warning("El archivo `splits.joblib` no contiene muestras de prueba válidas.")
         st.stop()
 
-    idx = st.sidebar.selectbox("Fotografía de TEST", options=list(range(len(labels))), format_func=lambda i: labels[i])
+    idx = st.sidebar.selectbox(
+        "Fotografía de TEST",
+        options=list(range(len(labels))),
+        format_func=lambda i: labels[i],
+    )
+
+    n_id = splits.get("n_identidades") if isinstance(splits, dict) else None
+    extra_info = f" | Identidades: {n_id}" if n_id is not None else ""
 
     st.title("Reconocimiento de rostros — Lab 03 (Embeddings y Ensambles)")
-    st.caption(f"Dataset: **{dataset_label}** | {ds_cfg['split_desc']}")
+    st.caption(f"Dataset: **{dataset_label}**{extra_info} | {ds_cfg['split_desc']}")
 
     ruta_modelo = RESULTADOS_DIR / slug / f"{emb_code}_{ens_code}_{bus_code}.joblib"
     if not ruta_modelo.exists():
-        mostrar_aviso_modelo_faltante(dataset_label, slug, emb_code, ens_code, bus_code, ruta_modelo)
+        mostrar_aviso_modelo_faltante(slug, emb_code, ens_code, bus_code, ruta_modelo)
         st.stop()
 
     try:
