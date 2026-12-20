@@ -1,0 +1,146 @@
+{
+  "python": "3.11.18",
+  "sklearn": "1.9.1",
+  "numpy": "2.4.6",
+  "pandas": "3.1.1",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "n_jobs_protocolo": 1,
+  "random_state": 42,
+  "errores_por_identidad": {
+    "olivetti": {
+      "mejor_modelo": "LDA_RF_Grid",
+      "f1_test": 0.9561904761904764,
+      "accuracy_test": 0.96,
+      "peores_identidades": [
+        {
+          "id": 9,
+          "soporte_test": 2,
+          "aciertos": 1,
+          "tasa_error": 0.5
+        },
+        {
+          "id": 25,
+          "soporte_test": 2,
+          "aciertos": 1,
+          "tasa_error": 0.5
+        },
+        {
+          "id": 2,
+          "soporte_test": 3,
+          "aciertos": 2,
+          "tasa_error": 0.3333
+        },
+        {
+          "id": 10,
+          "soporte_test": 3,
+          "aciertos": 2,
+          "tasa_error": 0.3333
+        },
+        {
+          "id": 39,
+          "soporte_test": 2,
+          "aciertos": 2,
+          "tasa_error": 0.0
+        },
+        {
+          "id": 38,
+          "soporte_test": 3,
+          "aciertos": 3,
+          "tasa_error": 0.0
+        },
+        {
+          "id": 37,
+          "soporte_test": 2,
+          "aciertos": 2,
+          "tasa_error": 0.0
+        },
+        {
+          "id": 36,
+          "soporte_test": 3,
+          "aciertos": 3,
+          "tasa_error": 0.0
+        },
+        {
+          "id": 32,
+          "soporte_test": 3,
+          "aciertos": 3,
+          "tasa_error": 0.0
+        },
+        {
+          "id": 33,
+          "soporte_test": 2,
+          "aciertos": 2,
+          "tasa_error": 0.0
+        }
+      ]
+    },
+    "lfw": {
+      "mejor_modelo": "Fisherfaces_RF_Grid",
+      "f1_test": 0.5035647589129001,
+      "accuracy_test": 0.6109510086455331,
+      "peores_identidades": [
+        {
+          "id": 42,
+          "soporte_test": 8,
+          "aciertos": 0,
+          "tasa_error": 1.0
+        },
+        {
+          "id": 45,
+          "soporte_test": 8,
+          "aciertos": 0,
+          "tasa_error": 1.0
+        },
+        {
+          "id": 34,
+          "soporte_test": 5,
+          "aciertos": 0,
+          "tasa_error": 1.0
+        },
+        {
+          "id": 39,
+          "soporte_test": 6,
+          "aciertos": 0,
+          "tasa_error": 1.0
+        },
+        {
+          "id": 4,
+          "soporte_test": 11,
+          "aciertos": 1,
+          "tasa_error": 0.9091
+        },
+        {
+          "id": 8,
+          "soporte_test": 8,
+          "aciertos": 1,
+          "tasa_error": 0.875
+        },
+        {
+          "id": 6,
+          "soporte_test": 7,
+          "aciertos": 1,
+          "tasa_error": 0.8571
+        },
+        {
+          "id": 18,
+          "soporte_test": 7,
+          "aciertos": 1,
+          "tasa_error": 0.8571
+        },
+        {
+          "id": 37,
+          "soporte_test": 7,
+          "aciertos": 1,
+          "tasa_error": 0.8571
+        },
+        {
+          "id": 32,
+          "soporte_test": 7,
+          "aciertos": 1,
+          "tasa_error": 0.8571
+        }
+      ]
+    }
+  }
+}
