@@ -6,7 +6,7 @@ La pregunta de trabajo es si una fotografía nueva corresponde a una identidad y
 
 - **Autores:** Constantino Bekios y Carlos Bugueño (UCN, Coquimbo)
 - **Repositorio:** [https://github.com/carlosbuguenocortes/ML-2026-02-LAB03](https://github.com/carlosbuguenocortes/ML-2026-02-LAB03)
-- **Demo interactiva (Streamlit Cloud):** [https://ml-2026-02-lab03-carlos.streamlit.app/](https://ml-2026-02-lab03-carlos.streamlit.app/)
+- **Demo interactiva (Streamlit Cloud):** [https://ml-2026-02-lab03-carlos.streamlit.app/](https://ml-2026-02-lab03-ucn.streamlit.app/)
 
 ## Requisitos y entornos
 
